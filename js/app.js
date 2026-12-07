@@ -3,7 +3,7 @@ import { creaArchivio, suIOS, installata } from "./archivio.js";
 import {
   oggiISO, aggiungiGiorni, giorniSettimana, giornoSettimana,
   GIORNI_LUNGHI, formattaGiornoMese, intervalloSettimana, infoGiorno, festivita,
-  usaSurgelato, IMPOSTAZIONI_PREDEFINITE, daISO, formattaBreve, prossimaPorzione, pranzoCoperto,
+  usaSurgelato, IMPOSTAZIONI_PREDEFINITE, daISO, formattaBreve, prossimaPorzione, pranzoCoperto, cenaFeriale,
   impostaGiornoInizio, intervalloGiorni, lunediDi, lunediDopo, stagione as stagioneDi,
 } from "./calendario.js";
 import {
@@ -1446,8 +1446,8 @@ function capitoliAltro() {
       corpo: () => `<form class="form-imp" data-azione="salva-imp">
       <label>Cena dei giorni feriali
         <select name="cenaDoppia">
-          <option value="0" ${Number(I.cenaDoppia) === 1 ? "" : "selected"}>Normale ×${num(I.moltFamiglia)} (predefinita)</option>
-          <option value="1" ${Number(I.cenaDoppia) === 1 ? "selected" : ""}>Doppia: ×${num(I.moltFamiglia)} + avanzi per il pranzo dopo (×${num(I.moltPranzoFeriale)})</option>
+          <option value="0" ${Number(I.cenaDoppia) === 1 ? "" : "selected"}>Normale ×${num(cenaFeriale(I))} (predefinita)</option>
+          <option value="1" ${Number(I.cenaDoppia) === 1 ? "selected" : ""}>Doppia: ×${num(cenaFeriale(I))} + avanzi per il pranzo dopo (×${num(I.moltPranzoFeriale)})</option>
         </select>
       </label>
       <p class="nota">Con la cena doppia, da lunedì a venerdì (non nei festivi, ferie e mensa chiusa) il pranzo è fatto con gli avanzi della cena prima: una cottura in meno. Vale dal prossimo menù generato; ogni pranzo si può comunque cambiare dal Menù.</p>
@@ -1472,7 +1472,7 @@ function capitoliAltro() {
       riassunto: mediaSpesa ? `Media ultime 4 settimane: ${formattaEuro(mediaSpesa)}` : "Ancora nessun prezzo",
       corpo: vistaSpesaReale },
     { id: "porzioni", titolo: "Spesa e porzioni", ico: "carrello", colore: "menta",
-      riassunto: `Spesa ${I.giornoSpesa === 0 ? "la" : "il"} ${GIORNI_LUNGHI[I.giornoSpesa].toLowerCase()} · porzioni ×${num(I.moltPranzoFeriale)} e ×${num(I.moltFamiglia)}`,
+      riassunto: `Spesa ${I.giornoSpesa === 0 ? "la" : "il"} ${GIORNI_LUNGHI[I.giornoSpesa].toLowerCase()} · porzioni ×${num(I.moltPranzoFeriale)}, ×${num(cenaFeriale(I))} e ×${num(I.moltFamiglia)}`,
       corpo: () => `<form class="form-imp" data-azione="salva-imp">
       <label>Giorno della spesa e del nuovo menù
         <select name="giornoSpesa">${[6, 0, 1, 2, 3, 4, 5].map((g) =>
@@ -1481,7 +1481,8 @@ function capitoliAltro() {
       <p class="nota">Menù e Lista vanno sempre da lunedì a domenica; questo giorno serve per la deperibilità: Alta ${intervalloGiorni(0, 2)}, Media ${intervalloGiorni(3, 4)}, Bassa ${intervalloGiorni(5, 6)}.</p>
       <label>Porzioni pranzo feriale <input type="number" step="0.5" min="0" name="moltPranzoFeriale" value="${esc(I.moltPranzoFeriale)}"></label>
       <p class="nota">Con 0 i pranzi feriali spariscono da menù e spesa (per esempio se si mangia sempre fuori).</p>
-      <label>Porzioni famiglia (cene, weekend, feste) <input type="number" step="0.5" min="0.5" name="moltFamiglia" value="${esc(I.moltFamiglia)}"></label>
+      <label>Porzioni cena feriale (lun-ven) <input type="number" step="0.5" min="0.5" name="moltCenaFeriale" value="${esc(cenaFeriale(I))}"></label>
+      <label>Porzioni weekend, feste, ferie e mensa chiusa (pranzi e cene) <input type="number" step="0.5" min="0.5" name="moltFamiglia" value="${esc(I.moltFamiglia)}"></label>
       <label>Preparazione attiva massima (min) <input type="number" min="5" name="maxPrep" value="${esc(I.maxPrep)}"></label>
       <label>Tempo totale massimo (min) <input type="number" min="5" name="maxTotale" value="${esc(I.maxTotale)}"></label>
       <label>Ripetizioni massime di una ricetta in 4 settimane <input type="number" min="1" name="maxRipetizioni" value="${esc(I.maxRipetizioni)}"></label>
