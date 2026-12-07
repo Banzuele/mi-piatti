@@ -3,7 +3,7 @@ import { creaArchivio, suIOS, installata } from "./archivio.js";
 import {
   oggiISO, aggiungiGiorni, giorniSettimana, giornoSettimana,
   GIORNI_LUNGHI, formattaGiornoMese, intervalloSettimana, infoGiorno, festivita,
-  usaSurgelato, IMPOSTAZIONI_PREDEFINITE, daISO, formattaBreve,
+  usaSurgelato, IMPOSTAZIONI_PREDEFINITE, daISO, formattaBreve, prossimaPorzione, pranzoCoperto,
   impostaGiornoInizio, intervalloGiorni, lunediDi, lunediDopo, stagione as stagioneDi,
 } from "./calendario.js";
 import {
@@ -55,9 +55,21 @@ const porzioniForzate = () => Object.fromEntries(Object.entries(S.pasti)
 // Menù salvato: { "AAAA-MM-GG_pasto": id ricetta }. Un pranzo "avanzi" usa la
 // ricetta della cena del giorno prima (e la segue se la cena cambia).
 const cenaDiIeri = (k) => chiavePasto(aggiungiGiorni(k.split("_")[0], -1), "cena");
+// Pranzo feriale già cucinato con la cena ×3,5 del giorno prima: sparisce da menù e spesa
+function pranzoDaCena(k) {
+  const [d, p] = k.split("_");
+  if (p !== "pranzo") return false;
+  const kc = cenaDiIeri(k);
+  return !!S.pasti[kc]?.ricetta && pranzoCoperto(d, moltPasto(kc).valore, S.giorniCasa, imp());
+}
+// Pasto senza piatto: coperto dalla cena di ieri oppure con porzione nulla
+const pastoSaltato = (k) => pranzoDaCena(k) || !(moltPasto(k).valore > 0);
+// La cena k copre anche il pranzo di domani?
+const cenaCopreDomani = (k) => pranzoDaCena(chiavePasto(aggiungiGiorni(k.split("_")[0], 1), "pranzo"));
 function piano() {
   const P = {};
   for (const [k, v] of Object.entries(S.pasti)) {
+    if (pastoSaltato(k)) continue;
     if (v.avanzi) {
       const c = S.pasti[cenaDiIeri(k)];
       if (c?.ricetta && !c.avanzi) P[k] = c.ricetta;
@@ -424,6 +436,7 @@ function vistaPromemoria() {
   const lista = promemoriaDomani({
     oggi: oggiISO(), pasti: S.pasti, piano: piano(), ricettePerId: S.ricettePerId,
     alimentiPerId: S.alimentiPerId, giorniCasa: S.giorniCasa, imp: imp(), molt: (k) => moltPasto(k).valore,
+    saltato: pastoSaltato, cenaCopre: cenaCopreDomani,
   }).filter((x) => !scelta.spenti.includes(x.tipo));
   if (!lista.length) return "";
   return `<div class="promemoria" role="note" aria-label="Promemoria per domani">
@@ -458,12 +471,23 @@ function vistaMenu() {
       </header>${d === oggi ? vistaPromemoria() : ""}`;
     for (const p of PASTI) {
       const k = chiavePasto(d, p);
+      if (pranzoDaCena(k)) {
+        h += `<div class="pasto-riga saltato" data-chiave="${k}"><span class="maniglia vuota"></span>
+          <span class="pasto-saltato">${ico("avanzi")} Pranzo già pronto: cena di ieri ×${num(moltPasto(cenaDiIeri(k)).valore)}</span></div>`;
+        continue;
+      }
+      if (!(moltPasto(k).valore > 0)) {
+        h += `<div class="pasto-riga saltato" data-chiave="${k}"><span class="maniglia vuota"></span>
+          <span class="pasto-saltato">Nessun ${PASTO[p].nome.toLowerCase()} da preparare</span>
+          <button class="molt" data-azione="molt" data-chiave="${k}" aria-label="Porzioni: 0. Tocca per cambiare" title="Tocca per cambiare le porzioni">×0</button></div>`;
+        continue;
+      }
       const r = S.ricettePerId.get(P[k]);
       const avanzi = !!S.pasti[k]?.avanzi;
       const sel = S.scambio === k ? "selezionato" : "";
       const m = moltPasto(k);
       const info2 = avanzi ? (r ? `${ico("avanzi")} Avanzi della cena di ieri` : "")
-        : r ? `${ICONA_PROTEINA[r.proteina] || ""} ${esc(r.proteina)} · ${r.tempoTotale} min${p === "cena" && cenaConAvanzi(k) ? ` · ${ico("avanzi")} anche per il pranzo di domani` : ""}` : "";
+        : r ? `${ICONA_PROTEINA[r.proteina] || ""} ${esc(r.proteina)} · ${r.tempoTotale} min${p === "cena" && (cenaConAvanzi(k) || cenaCopreDomani(k)) ? ` · ${ico("avanzi")} anche per il pranzo di domani` : ""}` : "";
       h += `<div class="pasto-riga ${sel} ${avanzi ? "avanzi" : ""}" data-chiave="${k}">
       ${r && !avanzi ? `<span class="maniglia" data-chiave="${k}" role="button" aria-label="Tieni premuto per spostare" title="Tieni premuto per spostare">${ico("maniglia")}</span>` : `<span class="maniglia vuota"></span>`}
       <button class="pasto" data-azione="pasto" data-chiave="${k}">
@@ -561,6 +585,7 @@ function apriPasto(k) {
 // ricette hanno la stessa deperibilità.
 function motivoNoSpostamento(a, b) {
   if (S.pasti[a]?.avanzi || S.pasti[b]?.avanzi) return "Gli avanzi seguono la cena del giorno prima: non si spostano";
+  if (pastoSaltato(a) || pastoSaltato(b)) return "Questo pranzo non si prepara: non si sposta";
   return motivoNoSpost(a, b, S.ricettePerId.get(S.pasti[a]?.ricetta), S.ricettePerId.get(S.pasti[b]?.ricetta));
 }
 
@@ -919,6 +944,7 @@ function vediRicetta(id, k) {
     ${fuori ? `<p class="nota avvertenza">Supera i limiti di tempo (${imp().maxPrep} min attivi, ${imp().maxTotale} totali): non viene proposta nel menù.</p>` : ""}
     <h3>Ingredienti ${molt === 1 ? "(1 porzione)" : `(×${num(molt)} porzioni)`}</h3>
     ${perAvanzi ? `<p class="nota">${ico("avanzi")} Comprende ×${num(perAvanzi)} per il pranzo di domani: mettilo da parte prima di servire.</p>` : ""}
+    ${k && cenaCopreDomani(k) ? `<p class="nota">${ico("avanzi")} Cena ×${num(molt)}: comprende il pranzo di domani, mettilo da parte prima di servire.</p>` : ""}
     <ul class="ingredienti">${righe}</ul>
     ${r.contorno ? `<p class="nota">Contorno e frutta: ${esc(r.contorno)}</p>` : ""}
     ${r.procedimento?.length ? `<h3>Procedimento</h3>
@@ -1453,7 +1479,8 @@ function capitoliAltro() {
           `<option value="${g}" ${g === I.giornoSpesa ? "selected" : ""}>${GIORNI_LUNGHI[g]}</option>`).join("")}</select>
       </label>
       <p class="nota">Menù e Lista vanno sempre da lunedì a domenica; questo giorno serve per la deperibilità: Alta ${intervalloGiorni(0, 2)}, Media ${intervalloGiorni(3, 4)}, Bassa ${intervalloGiorni(5, 6)}.</p>
-      <label>Porzioni pranzo feriale <input type="number" step="0.5" min="0.5" name="moltPranzoFeriale" value="${esc(I.moltPranzoFeriale)}"></label>
+      <label>Porzioni pranzo feriale <input type="number" step="0.5" min="0" name="moltPranzoFeriale" value="${esc(I.moltPranzoFeriale)}"></label>
+      <p class="nota">Con 0 i pranzi feriali spariscono da menù e spesa (per esempio se si mangia sempre fuori).</p>
       <label>Porzioni famiglia (cene, weekend, feste) <input type="number" step="0.5" min="0.5" name="moltFamiglia" value="${esc(I.moltFamiglia)}"></label>
       <label>Preparazione attiva massima (min) <input type="number" min="5" name="maxPrep" value="${esc(I.maxPrep)}"></label>
       <label>Tempo totale massimo (min) <input type="number" min="5" name="maxTotale" value="${esc(I.maxTotale)}"></label>
@@ -1692,10 +1719,13 @@ document.addEventListener("click", async (e) => {
     case "genera": await genera(); break;
     case "pasto": apriPasto(chiave); break;
     case "molt": {
-      const I = imp(), m = moltPasto(chiave);
-      const nuovo = m.valore === I.moltFamiglia ? I.moltPranzoFeriale : I.moltFamiglia;
+      const m = moltPasto(chiave);
+      const nuovo = prossimaPorzione(m.valore, m.base);
       archivio.scrivi("pasti", chiave, { molt: nuovo === m.base ? null : nuovo });
-      avviso(`Porzioni ×${num(nuovo)}: lista della spesa aggiornata`);
+      const [dm, pm] = chiave.split("_");
+      const copre = pm === "cena" && pranzoCoperto(aggiungiGiorni(dm, 1), nuovo, S.giorniCasa, imp());
+      avviso(copre ? `Cena ×${num(nuovo)}: copre il pranzo di domani, che sparisce da menù e lista`
+        : `Porzioni ×${num(nuovo)}: lista della spesa aggiornata`, copre ? 3500 : undefined);
       break;
     }
     case "cambia": cambia(chiave); break;

@@ -250,6 +250,8 @@ export function generaPiano({
       const data = aggiungiGiorni(inizio, g);
       for (const pasto of PASTI) {
         const k = chiavePasto(data, pasto);
+        // pranzo con porzione nulla (impostazioni): nessun piatto da proporre
+        if (!(infoGiorno(data, giorniCasa, imp).moltiplicatori[pasto] > 0)) continue;
         if (pasto === "pranzo" && pranzoConAvanzi(data, giorniCasa, imp)) {
           const kIeri = chiavePasto(aggiungiGiorni(data, -1), "cena");
           const ieri = g === 0 ? pianoEsistente[kIeri] : piano[kIeri];

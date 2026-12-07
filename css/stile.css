@@ -560,6 +560,9 @@ fieldset.stagioni legend { font-size: 14px; color: var(--tenue); padding: 0 4px;
 
 /* pranzo con gli avanzi della cena prima */
 .pasto-riga.avanzi .pasto-nome { color: var(--tenue); }
+.pasto-riga.saltato { background: var(--p-salvia); }
+.pasto-saltato { flex: 1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 13px; color: var(--tenue); }
+.pasto-saltato svg { width: 18px; height: 18px; flex: none; }
 
 /* gruppo "Da comprare sabato" in fondo alla lista */
 .compra-dopo { margin: 24px 0 0; padding: 10px 12px; border-radius: var(--raggio); background: var(--p-pesca); font-size: 17px; color: var(--testo); }

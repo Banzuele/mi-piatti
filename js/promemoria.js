@@ -21,6 +21,8 @@ export const TIPI_PROMEMORIA = [
 export function promemoriaDomani({
   oggi, pasti = {}, piano = {}, ricettePerId, alimentiPerId, giorniCasa = {},
   imp = IMPOSTAZIONI_PREDEFINITE, molt = () => 1,
+  saltato = () => false, // pasto da non preparare (coperto dalla cena ×3,5 o porzione nulla)
+  cenaCopre = () => false, // la cena copre anche il pranzo di domani (×3,5)
 }) {
   const domani = aggiungiGiorni(oggi, 1);
   const out = [];
@@ -44,7 +46,9 @@ export function promemoriaDomani({
   // 2. cena doppia: stasera si cucina anche il pranzo di domani
   const kPranzoDomani = chiavePasto(domani, "pranzo");
   const kCenaOggi = chiavePasto(oggi, "cena");
-  if (pasti[kPranzoDomani]?.avanzi && piano[kCenaOggi]) {
+  if (piano[kCenaOggi] && cenaCopre(kCenaOggi)) {
+    out.push({ tipo: "avanzi", ico: "avanzi", testo: `Stasera la cena è ×${num(molt(kCenaOggi))}: metti da parte il pranzo di domani prima di servire.` });
+  } else if (pasti[kPranzoDomani]?.avanzi && piano[kCenaOggi]) {
     out.push({ tipo: "avanzi", ico: "avanzi", testo: `Stasera cucina anche per il pranzo di domani (×${num(molt(kPranzoDomani))}) e mettilo da parte prima di servire.` });
   }
 
@@ -64,7 +68,8 @@ export function promemoriaDomani({
   if (settimanaVuota) {
     out.push({ tipo: "menu", ico: "dado", testo: "Il menù della settimana di domani non c'è ancora: generalo dal Menù." });
   } else {
-    const vuoti = PASTI.filter((p) => !piano[chiavePasto(domani, p)] && !pasti[chiavePasto(domani, p)]?.avanzi);
+    const vuoti = PASTI.filter((p) => !piano[chiavePasto(domani, p)] && !pasti[chiavePasto(domani, p)]?.avanzi
+      && !saltato(chiavePasto(domani, p)));
     if (vuoti.length) {
       out.push({ tipo: "menu", ico: "elenco", testo: `Domani ${vuoti.map((p) => NOME_PASTO[p]).join(" e ")} da scegliere.` });
     }

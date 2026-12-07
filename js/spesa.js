@@ -46,6 +46,7 @@ export function calcolaSpesa({
       const r = ricettePerId.get(piano[k]);
       if (!r) continue;
       const molt = porzioni[k] ?? info.moltiplicatori[pasto];
+      if (!(molt > 0)) continue; // porzione nulla: niente da comprare
       // gli avanzi si cucinano (e si comprano) con la cena del giorno prima
       const cucina = avanzi.has(k) ? aggiungiGiorni(data, -1) : data;
       for (const ing of r.ingredienti) {
