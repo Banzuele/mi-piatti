@@ -150,6 +150,7 @@ export function usaSurgelato(iso, inizio = giornoInizio) {
 export const IMPOSTAZIONI_PREDEFINITE = {
   moltPranzoFeriale: 1.0,
   moltFamiglia: 2.5,
+  moltCenaFeriale: null, // cene da lunedì a venerdì (non festive); null = come moltFamiglia
   maxPrep: 30,
   maxTotale: 60,
   maxRipetizioni: 2,
@@ -176,6 +177,12 @@ export function pranzoCoperto(dataPranzo, moltCenaPrima, giorniCasa = {}, imp = 
   return gs >= 1 && gs <= 5 && !infoGiorno(dataPranzo, giorniCasa, imp).motivo;
 }
 
+// Porzioni delle cene feriali: se non impostate, come quelle di famiglia
+export function cenaFeriale(imp = IMPOSTAZIONI_PREDEFINITE) {
+  const v = Number(imp.moltCenaFeriale);
+  return imp.moltCenaFeriale != null && imp.moltCenaFeriale !== "" && v >= 0 ? v : imp.moltFamiglia;
+}
+
 // giorniCasa: Map/oggetto data -> {tipo, nota}
 export function infoGiorno(iso, giorniCasa = {}, imp = IMPOSTAZIONI_PREDEFINITE) {
   const gs = giornoSettimana(iso);
@@ -192,7 +199,7 @@ export function infoGiorno(iso, giorniCasa = {}, imp = IMPOSTAZIONI_PREDEFINITE)
     motivo,
     moltiplicatori: {
       pranzo: pranzoInFamiglia ? imp.moltFamiglia : imp.moltPranzoFeriale,
-      cena: imp.moltFamiglia,
+      cena: weekend || festa ? imp.moltFamiglia : cenaFeriale(imp),
     },
     stagione: stagione(iso),
     deperibilita: deperibilitaGiorno(iso, imp.giornoSpesa ?? 6),
