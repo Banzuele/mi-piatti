@@ -158,6 +158,24 @@ export const IMPOSTAZIONI_PREDEFINITE = {
   budget: 0, // € a settimana, 0 = nessun budget
 };
 
+// Tasto porzioni del Menù: ogni tocco passa al valore dopo, poi ricomincia.
+// Il valore di base (dalle impostazioni) resta sempre raggiungibile.
+export const PORZIONI_CICLO = [0.5, 1, 1.5, 2.5, 3.5];
+export function prossimaPorzione(valore, base) {
+  const seq = [...new Set([...PORZIONI_CICLO, ...(Number.isFinite(base) ? [base] : [])])].sort((a, b) => a - b);
+  return seq.find((x) => x > valore + 1e-9) ?? seq[0];
+}
+
+// Cena "×3,5": si cucina anche il pranzo del giorno dopo. Vale quando quel
+// pranzo è feriale (lun-ven, non festa, ferie o mensa chiusa): il pranzo
+// sparisce da menù e spesa, perché è già nella cena.
+export const CENA_CON_PRANZO = 3.5;
+export function pranzoCoperto(dataPranzo, moltCenaPrima, giorniCasa = {}, imp = IMPOSTAZIONI_PREDEFINITE) {
+  if (!(moltCenaPrima >= CENA_CON_PRANZO)) return false;
+  const gs = giornoSettimana(dataPranzo);
+  return gs >= 1 && gs <= 5 && !infoGiorno(dataPranzo, giorniCasa, imp).motivo;
+}
+
 // giorniCasa: Map/oggetto data -> {tipo, nota}
 export function infoGiorno(iso, giorniCasa = {}, imp = IMPOSTAZIONI_PREDEFINITE) {
   const gs = giornoSettimana(iso);
