@@ -76,3 +76,10 @@ test("cene feriali e cene del weekend con porzioni diverse", async () => {
   // impostazioni vecchie, senza il nuovo campo: cene feriali come famiglia
   assert.equal(infoGiorno("2026-12-09", {}, { ...IMPOSTAZIONI_PREDEFINITE, moltFamiglia: 3 }).moltiplicatori.cena, 3);
 });
+
+test("ferie e mensa chiusa: anche la cena come nel weekend", async () => {
+  const { infoGiorno } = await import("../js/calendario.js");
+  const imp = { ...IMPOSTAZIONI_PREDEFINITE, moltCenaFeriale: 2, moltFamiglia: 3 };
+  assert.equal(infoGiorno("2026-12-10", { "2026-12-10": { tipo: "ferie" } }, imp).moltiplicatori.cena, 3);
+  assert.equal(infoGiorno("2026-12-10", { "2026-12-10": { tipo: "mensa" } }, imp).moltiplicatori.cena, 3);
+});

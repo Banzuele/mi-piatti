@@ -1482,7 +1482,7 @@ function capitoliAltro() {
       <label>Porzioni pranzo feriale <input type="number" step="0.5" min="0" name="moltPranzoFeriale" value="${esc(I.moltPranzoFeriale)}"></label>
       <p class="nota">Con 0 i pranzi feriali spariscono da menù e spesa (per esempio se si mangia sempre fuori).</p>
       <label>Porzioni cena feriale (lun-ven) <input type="number" step="0.5" min="0.5" name="moltCenaFeriale" value="${esc(cenaFeriale(I))}"></label>
-      <label>Porzioni weekend e feste (pranzi e cene; anche pranzi di ferie e mensa chiusa) <input type="number" step="0.5" min="0.5" name="moltFamiglia" value="${esc(I.moltFamiglia)}"></label>
+      <label>Porzioni weekend, feste, ferie e mensa chiusa (pranzi e cene) <input type="number" step="0.5" min="0.5" name="moltFamiglia" value="${esc(I.moltFamiglia)}"></label>
       <label>Preparazione attiva massima (min) <input type="number" min="5" name="maxPrep" value="${esc(I.maxPrep)}"></label>
       <label>Tempo totale massimo (min) <input type="number" min="5" name="maxTotale" value="${esc(I.maxTotale)}"></label>
       <label>Ripetizioni massime di una ricetta in 4 settimane <input type="number" min="1" name="maxRipetizioni" value="${esc(I.maxRipetizioni)}"></label>
