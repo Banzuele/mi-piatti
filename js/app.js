@@ -17,7 +17,7 @@ import { creaBackup, leggiBackup, nomeFileBackup } from "./backup.js";
 import { REPARTI, calcolaSpesa, spesaComeTesto, formattaQuantita, spuntatiInFondo } from "./spesa.js";
 import {
   chiaveProdotto, leggiNumero, prezzoUnitario, pulisciPrezzo, storico, statistiche, formattaEuro, formattaUnitario,
-  costoVoce, UNITA_PREZZO, spesaReale,
+  costoVoce, UNITA_PREZZO, spesaReale, costoConteggiato, unitaInserimento, numeroCampo,
 } from "./prezzi.js";
 
 // ---------------------------------------------------------------- stato
@@ -1041,7 +1041,11 @@ function rigaPrezzo(v) {
     return `<button type="button" class="voce-prezzo stima" data-azione="apri-prezzo" data-chiave="${esc(v.chiave)}">${ico("euro")} stima ${formattaUnitario({ valore: stima, unita: UNITA_PREZZO[v.unita] || "pz" })}${c ? ` · ~${formattaEuro(c.valore)}` : ""}</button>`;
   }
   const parti = [];
-  if (pagato) parti.push(`pagato ${formattaEuro(pagato.prezzo)}`);
+  if (pagato) {
+    parti.push(`pagato ${formattaEuro(pagato.prezzo)}`);
+    const c = costoConteggiato(pagato);
+    if (c < pagato.prezzo - 0.005) parti.push(`per la lista ${formattaEuro(c)}`);
+  }
   if (st) {
     parti.push(`${pagato ? "" : "ultimo "}${formattaUnitario(st.ultimo)}`);
     parti.push(`media ${formattaUnitario(unitarioMedio(st))}`);
@@ -1056,11 +1060,9 @@ function apriPrezzo(chiave) {
   const esistente = S.prezzi[chiave];
   const unitaFissa = !v.extra;
   const unita = esistente?.unita || v.unita || "pz";
-  let quantita = esistente?.quantita;
-  if (!quantita) {
-    quantita = quantitaComprata(v);
-  }
-  S.prezzoAperto = { chiave, prodotto: v.prodotto, nome: v.nome, unitaFissa, data: esistente?.data };
+  const richiesta = quantitaComprata(v);
+  const quantita = esistente?.quantita || richiesta;
+  S.prezzoAperto = { chiave, prodotto: v.prodotto, nome: v.nome, unitaFissa, data: esistente?.data, richiesta, unitaLista: v.unita || "pz" };
   const lista = storico(S.prezzi, v.prodotto);
   const st = statistiche(lista);
   // Prezzo già scritto, oppure proposto (ultimo prezzo al kg o stima × quantità):
@@ -1069,17 +1071,23 @@ function apriPrezzo(chiave) {
     : costoVoce({ pagato: null, st, stima: stimaDi(v), quantita, unita });
   const numVal = esistente ? esistente.prezzo : proposta ? Math.round(proposta.valore * 100) / 100 : null;
   const valore = numVal ? numVal.toFixed(2).replace(".", ",") : "";
+  // quantità scritta come sull'etichetta (kg / l da 1000 g / ml in su)
+  const ui = unitaFissa ? unitaInserimento(quantita, unita) : { nome: unita, fattore: 1 };
+  // prezzo unitario della proposta: se si cambia la quantità e il prezzo non
+  // è stato toccato, il prezzo proposto si aggiorna da solo
+  const unitarioProp = proposta ? proposta.valore / quantita : 0;
   apriModale(`<h2>${ico("euro")} ${esc(v.nome)}</h2>
   <form class="editor" data-azione="salva-prezzo">
     <div class="griglia-2">
-      <label>Prezzo pagato (€) <input id="prezzo-valore" name="prezzo" inputmode="decimal" autocomplete="off" placeholder="es. 2,49" value="${esc(valore)}"></label>
-      <label>Quantità comprata
-        <span class="ingr-riga"><input id="prezzo-q" name="quantita" type="number" min="0" step="any" inputmode="decimal" value="${esc(+quantita.toFixed(3))}">
+      <label>Quantità presa
+        <span class="ingr-riga"><input id="prezzo-q" name="quantita" inputmode="decimal" autocomplete="off" data-fattore="${ui.fattore}" value="${esc(numeroCampo(quantita / ui.fattore))}">
         ${unitaFissa
-          ? `<span class="unita">${NOMI_UNITA[unita] || unita}</span><input type="hidden" name="unita" value="${unita}">`
+          ? `<span class="unita">${esc(ui.nome)}</span><input type="hidden" name="unita" value="${unita}">`
           : `<select name="unita" id="prezzo-unita">${["pz", "g", "ml"].map((u) => `<option value="${u}" ${u === unita ? "selected" : ""}>${u}</option>`).join("")}</select>`}
         </span></label>
+      <label>Totale pagato (€) <input id="prezzo-valore" name="prezzo" inputmode="decimal" autocomplete="off" placeholder="es. 2,49" value="${esc(valore)}"${proposta ? ` data-unitario="${unitarioProp}"` : ""}></label>
     </div>
+    <p class="nota">Lista: ${esc(formattaQuantita(richiesta, v.unita || "pz"))}. Se hai preso di più scrivi la quantità dell'etichetta e il totale pagato: l'app calcola il prezzo al ${esc(UNITA_PREZZO[unita] || "pz")} e conta solo la parte della lista.</p>
     <p class="anteprima-prezzo" id="anteprima-prezzo"></p>
     ${boxMedia(st, stimaDi(v), unita)}
     ${proposta ? `<p class="nota proposta">Prezzo proposto ${proposta.fonte === "ultimo" ? "dall'ultimo acquisto" : "dalla stima (indicativa)"}: se è giusto tocca <b>Salva</b>, altrimenti toccalo e correggilo.</p>` : ""}
@@ -1100,9 +1108,17 @@ function aggiornaAnteprimaPrezzo() {
   const el = document.getElementById("anteprima-prezzo");
   if (!el) return;
   const f = el.closest("form");
-  const prezzo = leggiNumero(f.prezzo.value);
-  const u = prezzoUnitario(prezzo, Number(f.quantita.value), f.unita.value);
+  const q = quantitaCampo(f.quantita);
+  // prezzo proposto e non ancora toccato: segue la quantità
+  const pv = f.prezzo;
+  if (pv.dataset.unitario && q) pv.value = (Math.round(Number(pv.dataset.unitario) * q * 100) / 100).toFixed(2).replace(".", ",");
+  const prezzo = leggiNumero(pv.value);
+  const u = prezzoUnitario(prezzo, q, f.unita.value);
   let testo = u ? `= ${formattaUnitario(u)}` : "";
+  const a = S.prezzoAperto;
+  if (u && a?.richiesta && f.unita.value === a.unitaLista && q > a.richiesta) {
+    testo += ` · per la lista (${formattaQuantita(a.richiesta, a.unitaLista)}) ${formattaEuro(prezzo * a.richiesta / q)}`;
+  }
   // confronto con il prezzo medio, se la stessa unità
   const m = document.getElementById("box-media");
   const media = Number(m?.dataset.media);
@@ -1113,22 +1129,31 @@ function aggiornaAnteprimaPrezzo() {
   el.textContent = testo;
 }
 
+// Quantità scritta in un campo (es. "1,8" kg) -> in g / ml / pz
+function quantitaCampo(el) {
+  const n = leggiNumero(el?.value);
+  return n ? n * (Number(el.dataset.fattore) || 1) : null;
+}
+
 function salvaPrezzo(dati) {
   const a = S.prezzoAperto;
   if (!a) return;
   const prezzo = leggiNumero(dati.prezzo);
-  const quantita = Number(dati.quantita);
+  const quantita = quantitaCampo(document.getElementById("prezzo-q"));
   if (!prezzo) return avviso("Scrivi il prezzo, es. 2,49 (oppure Salta)");
   if (!(quantita > 0)) return avviso("Scrivi la quantità comprata");
   const p = pulisciPrezzo({
     prodotto: a.prodotto, nome: a.nome, prezzo, quantita, unita: dati.unita,
+    richiesta: dati.unita === a.unitaLista ? a.richiesta : null,
     data: a.data || oggiISO(), quando: Date.now(),
   });
   if (!p) return avviso("Prezzo non valido");
+  p.richiesta = p.richiesta || 0; // 0 = nessuna quantità di lista (toglie quella vecchia)
   archivio.scrivi("prezzi", a.chiave, p);
   S.prezzoAperto = null;
   chiudiModale();
-  avviso(`Salvato: ${formattaUnitario(prezzoUnitario(p.prezzo, p.quantita, p.unita))}`);
+  const conta = costoConteggiato(p);
+  avviso(`Salvato: ${formattaUnitario(prezzoUnitario(p.prezzo, p.quantita, p.unita))}${conta < p.prezzo - 0.005 ? ` · per la lista ${formattaEuro(conta)}` : ""}`, 3500);
 }
 
 // Totale della lista visibile: prezzi pagati + ultimi prezzi veri + stime
@@ -1317,16 +1342,21 @@ function apriConfermaPrezzi() {
   if (!voci.length) { avviso("Tutti i prodotti presi hanno già il prezzo"); return; }
   const righe = voci.map((v) => {
     const quantita = quantitaComprata(v);
+    const unita = v.unita || "pz";
+    const ui = unitaInserimento(quantita, unita);
     const st = statistiche(storico(S.prezzi, v.prodotto));
-    const prop = costoVoce({ pagato: null, st, stima: stimaDi(v), quantita, unita: v.unita });
+    const prop = costoVoce({ pagato: null, st, stima: stimaDi(v), quantita, unita });
     const val = prop ? (Math.round(prop.valore * 100) / 100).toFixed(2).replace(".", ",") : "";
-    return `<li><span class="voce"><span class="voce-nome">${esc(v.nome)}</span>
-        <span class="voce-dett">${esc(formattaQuantita(quantita, v.unita))}${prop ? ` · ${prop.fonte === "stima" ? "stima" : "ultimo prezzo"}` : ""}${st ? ` · media ${formattaUnitario(unitarioMedio(st))}` : ""}</span></span>
-      <input name="${esc(v.chiave)}" class="prezzo-riga" inputmode="decimal" autocomplete="off" placeholder="€" value="${esc(val)}" aria-label="Prezzo di ${esc(v.nome)}"></li>`;
+    const dett = `lista ${formattaQuantita(quantita, unita)}${prop ? ` · ${prop.fonte === "stima" ? "stima" : "ultimo prezzo"}` : ""}${st ? ` · media ${formattaUnitario(unitarioMedio(st))}` : ""}`;
+    return `<li data-richiesta="${quantita}" data-unita="${esc(unita)}"><span class="voce"><span class="voce-nome">${esc(v.nome)}</span>
+        <span class="voce-dett" data-base="${esc(dett)}">${esc(dett)}</span></span>
+      <span class="campo-q"><input name="qta|${esc(v.chiave)}" class="qta-riga" inputmode="decimal" autocomplete="off" data-fattore="${ui.fattore}" value="${esc(numeroCampo(quantita / ui.fattore))}" aria-label="Quantità presa di ${esc(v.nome)} in ${esc(ui.nome)}"><small>${esc(ui.nome)}</small></span>
+      <span class="campo-q"><input name="${esc(v.chiave)}" class="prezzo-riga" inputmode="decimal" autocomplete="off" placeholder="€" value="${esc(val)}"${prop ? ` data-unitario="${prop.valore / quantita}"` : ""} aria-label="Totale pagato per ${esc(v.nome)}"><small>€</small></span></li>`;
   }).join("");
   apriModale(`<h2>${ico("euro")} Conferma i prezzi</h2>
   <form class="editor" data-azione="salva-prezzi">
-    <p class="nota">Prezzi proposti dall'ultimo acquisto o dalla stima: correggi quelli diversi dallo scontrino. Lascia vuoto per non registrare un prezzo.</p>
+    <p class="nota">Per ogni prodotto: <b>quanto hai preso</b> (già quella della lista: cambiala solo se hai preso di più) e <b>quanto hai pagato</b>. L'app calcola il prezzo al kg e nella settimana conta solo la parte della lista. Lascia vuoto il prezzo per non registrarlo.</p>
+    <div class="testata-conferma" aria-hidden="true"><span></span><span>Preso</span><span>Pagato</span></div>
     <ul class="conferma-prezzi">${righe}</ul>
     <div class="azioni-modale">
       <button type="button" class="btn" data-azione="chiudi">Annulla</button>
@@ -1339,20 +1369,43 @@ function salvaPrezziInBlocco(dati) {
   const voci = new Map(vociSpesa().map((v) => [v.chiave, v]));
   const ops = [];
   let saltati = 0;
+  const form = document.querySelector('form[data-azione="salva-prezzi"]');
   for (const [chiave, testo] of Object.entries(dati)) {
+    if (chiave.startsWith("qta|")) continue;
     const v = voci.get(chiave);
     if (!v || !String(testo).trim()) continue;
     const prezzo = leggiNumero(testo);
-    const p = prezzo && pulisciPrezzo({
-      prodotto: v.prodotto, nome: v.nome, prezzo, quantita: quantitaComprata(v), unita: v.unita,
+    const richiesta = quantitaComprata(v);
+    const campoQ = [...(form?.querySelectorAll(".qta-riga") || [])].find((el) => el.name === `qta|${chiave}`);
+    const quantita = campoQ ? quantitaCampo(campoQ) : richiesta;
+    const p = prezzo && quantita && pulisciPrezzo({
+      prodotto: v.prodotto, nome: v.nome, prezzo, quantita, unita: v.unita || "pz", richiesta,
       data: oggiISO(), quando: Date.now(),
     });
     if (p) ops.push({ coll: "prezzi", id: chiave, dati: p }); else saltati++;
   }
-  if (saltati) return avviso(`Controlla ${saltati === 1 ? "un prezzo" : `${saltati} prezzi`}: scrivi per esempio 2,49`, 3500);
+  if (saltati) return avviso(`Controlla ${saltati === 1 ? "una riga" : `${saltati} righe`}: scrivi per esempio 1,8 e 2,49`, 3500);
   archivio.scriviMolti(ops);
   chiudiModale();
   avviso(ops.length === 1 ? "Salvato 1 prezzo" : `Salvati ${ops.length} prezzi`);
+}
+
+// Una riga di "Conferma i prezzi" dopo aver cambiato quantità o prezzo: il
+// prezzo proposto e non toccato segue la quantità; sotto, prezzo al kg e la
+// parte da contare per la lista se si è preso di più.
+function aggiornaRigaConferma(li) {
+  const campoQ = li.querySelector(".qta-riga"), campoP = li.querySelector(".prezzo-riga");
+  const dett = li.querySelector(".voce-dett");
+  const q = quantitaCampo(campoQ);
+  if (campoP.dataset.unitario && q) campoP.value = (Math.round(Number(campoP.dataset.unitario) * q * 100) / 100).toFixed(2).replace(".", ",");
+  const prezzo = leggiNumero(campoP.value);
+  const unita = li.dataset.unita, richiesta = Number(li.dataset.richiesta);
+  const u = prezzoUnitario(prezzo, q, unita);
+  if (!u || q === richiesta) { dett.textContent = dett.dataset.base; dett.classList.remove("calcolo"); return; }
+  let t = `= ${formattaUnitario(u)}`;
+  if (q > richiesta) t += ` · per la lista (${formattaQuantita(richiesta, unita)}) ${formattaEuro(prezzo * richiesta / q)}`;
+  dett.textContent = t;
+  dett.classList.add("calcolo");
 }
 
 // ---------------------------------------------------------------- ricette
@@ -1861,14 +1914,17 @@ document.addEventListener("change", (e) => {
 
 // toccando il prezzo si seleziona tutto, così si riscrive subito (Android e iPhone)
 document.addEventListener("focusin", (e) => {
-  if (e.target.id === "prezzo-valore" || e.target.id === "prezzo-q" || e.target.classList?.contains("prezzo-riga")) {
+  if (e.target.id === "prezzo-valore" || e.target.id === "prezzo-q" || e.target.classList?.contains("prezzo-riga") || e.target.classList?.contains("qta-riga")) {
     const el = e.target;
     setTimeout(() => { try { el.select(); } catch { /* campi number su alcuni browser */ } }, 0);
   }
 });
 
 document.addEventListener("input", (e) => {
+  // scrivendo il prezzo a mano non lo si ricalcola più dalla quantità
+  if (e.target.id === "prezzo-valore" || e.target.classList?.contains("prezzo-riga")) delete e.target.dataset.unitario;
   if (e.target.id === "prezzo-valore" || e.target.id === "prezzo-q") aggiornaAnteprimaPrezzo();
+  if (e.target.classList?.contains("qta-riga") || e.target.classList?.contains("prezzo-riga")) aggiornaRigaConferma(e.target.closest("li"));
   if (e.target.id === "agg-nome") aggiornaSuggerimenti();
   if (e.target.id === "cerca-ricette") {
     S.cercaRicetta = e.target.value;

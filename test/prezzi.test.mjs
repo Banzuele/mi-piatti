@@ -78,3 +78,23 @@ test("ogni alimento ha una stima di prezzo plausibile", async () => {
     assert.ok(a.stima > 0 && a.stima < 100, `${a.id} ${a.nome}: stima ${a.stima}`);
   }
 });
+
+test("comprato più della lista: conta solo la parte della lista", async () => {
+  const { costoConteggiato, costoVoce, spesaReale, unitaInserimento, numeroCampo } = await import("../js/prezzi.js");
+  // lista 1,4 kg di pollo, presi 1,8 kg pagati 18 € -> 10 €/kg, per la lista 14 €
+  const p = pulisciPrezzo({ prodotto: "AL001", prezzo: 18, quantita: 1800, unita: "g", richiesta: 1400, data: "2026-12-05" });
+  assert.equal(p.richiesta, 1400);
+  assert.ok(Math.abs(costoConteggiato(p) - 14) < 1e-9);
+  assert.deepEqual(prezzoUnitario(p.prezzo, p.quantita, p.unita), { valore: 10, unita: "kg" });
+  assert.ok(Math.abs(costoVoce({ pagato: p, quantita: 1400, unita: "g" }).valore - 14) < 1e-9);
+  // presi meno o uguale, o prezzi vecchi senza richiesta: conta tutto il pagato
+  assert.equal(costoConteggiato({ prezzo: 5, quantita: 400, richiesta: 500 }), 5);
+  assert.equal(costoConteggiato({ prezzo: 5, quantita: 400 }), 5);
+  assert.equal(pulisciPrezzo({ prodotto: "AL1", prezzo: 1, quantita: 1, unita: "pz", data: "2026-12-05", richiesta: "x" }).richiesta, undefined);
+  const { settimane } = spesaReale({ "2026-12-05_AL001": p }, (d) => d);
+  assert.ok(Math.abs(settimane.get("2026-12-05") - 14) < 1e-9);
+  assert.deepEqual(unitaInserimento(1400, "g"), { nome: "kg", fattore: 1000 });
+  assert.deepEqual(unitaInserimento(500, "g"), { nome: "g", fattore: 1 });
+  assert.deepEqual(unitaInserimento(1500, "ml"), { nome: "l", fattore: 1000 });
+  assert.equal(numeroCampo(1.4), "1,4");
+});
